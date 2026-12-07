@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON Formatter — Format, Validate &amp; Minify</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f4f6f8; color: #1f2937; }
+  header { background: #111827; color: #fff; padding: 20px 24px; }
+  header h1 { margin: 0 0 4px; font-size: 22px; }
+  header p { margin: 0; color: #9ca3af; font-size: 14px; }
+  main { max-width: 960px; margin: 0 auto; padding: 20px 16px 40px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+  button { border: 1px solid #d1d5db; background: #fff; color: #111827; padding: 8px 14px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  button:hover { background: #f3f4f6; }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  button.primary:hover { background: #1d4ed8; }
+  button:disabled { opacity: .5; cursor: default; }
+  label { font-size: 14px; color: #4b5563; }
+  select { padding: 7px 8px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; background: #fff; }
+  .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .panes { grid-template-columns: 1fr; } }
+  .pane h2 { font-size: 14px; margin: 0 0 6px; color: #374151; }
+  textarea { width: 100%; min-height: 380px; resize: vertical; padding: 12px; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; color: #111827; }
+  textarea:focus { outline: 2px solid #2563eb; border-color: transparent; }
+  pre { margin: 0; min-height: 380px; max-height: 560px; overflow: auto; padding: 12px; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; border: 1px solid #d1d5db; border-radius: 10px; background: #111827; color: #e5e7eb; }
+  pre .key { color: #93c5fd; }
+  pre .str { color: #86efac; }
+  pre .num { color: #fcd34d; }
+  pre .bool { color: #f0abfc; }
+  pre .null { color: #f87171; }
+  #status { margin-top: 12px; font-size: 14px; min-height: 20px; }
+  #status.ok { color: #047857; }
+  #status.err { color: #b91c1c; }
+  footer { text-align: center; color: #9ca3af; font-size: 12px; padding-bottom: 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>JSON Formatter</h1>
+  <p>Format, validate and minify JSON — everything runs locally in your browser, nothing is uploaded.</p>
+</header>
+<main>
+  <div class="toolbar">
+    <button class="primary" id="btnFormat">Format</button>
+    <button id="btnMinify">Minify</button>
+    <button id="btnValidate">Validate</button>
+    <button id="btnCopy">Copy output</button>
+    <button id="btnSample">Load sample</button>
+    <button id="btnClear">Clear</button>
+    <label>Indent
+      <select id="indent">
+        <option value="2" selected>2 spaces</option>
+        <option value="4">4 spaces</option>
+        <option value="1">1 space</option>
+        <option value="0">Tab</option>
+      </select>
+    </label>
+  </div>
+  <div class="panes">
+    <div class="pane">
+      <h2>Input JSON</h2>
+      <textarea id="input" placeholder='Paste JSON here, e.g. {"name":"Muse","features":["format","minify"]}' spellcheck="false"></textarea>
+    </div>
+    <div class="pane">
+      <h2>Output</h2>
+      <pre id="output">Formatted JSON will appear here.</pre>
+    </div>
+  </div>
+  <div id="status"></div>
+</main>
+<footer>JSON Formatter — single file, zero dependencies, works offline.</footer>
+<script>
+(function () {
+  var input = document.getElementById('input');
+  var output = document.getElementById('output');
+  var status = document.getElementById('status');
+  var indentSel = document.getElementById('indent');
+  var btnCopy = document.getElementById('btnCopy');
+
+  function indentValue() {
+    var v = indentSel.value;
+    return v === '0' ? '\t' : Number(v);
+  }
+
+  function showStatus(msg, ok) {
+    status.textContent = msg;
+    status.className = ok ? 'ok' : 'err';
+  }
+
+  function parseInput() {
+    var text = input.value.trim();
+    if (!text) { showStatus('Input is empty — paste some JSON first.', false); return null; }
+    try {
+      return { value: JSON.parse(text), text: text };
+    } catch (e) {
+      showStatus('Invalid JSON: ' + e.message, false);
+      output.textContent = 'Could not parse the input. Fix the error above and try again.';
+      return null;
+    }
+  }
+
+  function highlight(jsonText) {
+    var esc = jsonText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return esc.replace(/("(\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+      function (m) {
+        if (/^"/.test(m)) {
+          return /:$/.test(m) ? '<span class="key">' + m + '</span>' : '<span class="str">' + m + '</span>';
+        }
+        if (m === 'true' || m === 'false') return '<span class="bool">' + m + '</span>';
+        if (m === 'null') return '<span class="null">' + m + '</span>';
+        return '<span class="num">' + m + '</span>';
+      });
+  }
+
+  function setOutput(text, note) {
+    output.innerHTML = highlight(text);
+    output.dataset.raw = text;
+    btnCopy.disabled = false;
+    showStatus(note, true);
+  }
+
+  document.getElementById('btnFormat').addEventListener('click', function () {
+    var parsed = parseInput();
+    if (!parsed) return;
+    var pretty = JSON.stringify(parsed.value, null, indentValue());
+    setOutput(pretty, 'Valid JSON — formatted with ' + (indentValue() === '\t' ? 'tabs' : indentValue() + ' spaces') + '.');
+  });
+
+  document.getElementById('btnMinify').addEventListener('click', function () {
+    var parsed = parseInput();
+    if (!parsed) return;
+    var min = JSON.stringify(parsed.value);
+    var saved = parsed.text.length - min.length;
+    setOutput(min, 'Valid JSON — minified, saved ' + saved + ' characters (' + parsed.text.length + ' → ' + min.length + ').');
+  });
+
+  document.getElementById('btnValidate').addEventListener('click', function () {
+    var parsed = parseInput();
+    if (!parsed) return;
+    var kind = Array.isArray(parsed.value) ? 'array' : typeof parsed.value;
+    output.textContent = 'Valid JSON (' + kind + '). Use Format or Minify to see it.';
+    output.dataset.raw = '';
+    btnCopy.disabled = true;
+    showStatus('Valid JSON — top level is a ' + kind + '.', true);
+  });
+
+  btnCopy.addEventListener('click', function () {
+    var raw = output.dataset.raw || '';
+    if (!raw) return;
+    var done = function () { showStatus('Copied to clipboard.', true); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(raw).then(done, function () { fallbackCopy(raw); done(); });
+    } else {
+      fallbackCopy(raw); done();
+    }
+  });
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
+  document.getElementById('btnSample').addEventListener('click', function () {
+    input.value = JSON.stringify({
+      name: 'JSON Formatter',
+      version: '1.0.0',
+      features: ['format', 'validate', 'minify', 'syntax highlight'],
+      options: { indent: 2, sortKeys: false },
+      stats: { users: 1024, rating: 4.9, free: true },
+      tags: null
+    }, null, 2);
+    showStatus('Sample loaded — hit Format or Minify.', true);
+  });
+
+  document.getElementById('btnClear').addEventListener('click', function () {
+    input.value = '';
+    output.textContent = 'Formatted JSON will appear here.';
+    output.dataset.raw = '';
+    btnCopy.disabled = true;
+    showStatus('', true);
+    input.focus();
+  });
+
+  btnCopy.disabled = true;
+})();
+</script>
+</body>
+</html>
